@@ -1,0 +1,535 @@
+import machine
+import neopixel
+import time
+from machine import I2C, Pin
+
+# Configuration
+PIN = 0
+NUM_PIXELS = 147
+ROWS = 7
+COLS = 21
+I2C_SDA = 4
+I2C_SCL = 5
+
+# Initialize NeoPixel
+np = neopixel.NeoPixel(machine.Pin(PIN), NUM_PIXELS)
+
+# Initialize I2C for RTC
+i2c = I2C(0, scl=Pin(I2C_SCL), sda=Pin(I2C_SDA), freq=400000)
+
+def zigzag_index(row, col):
+    """Convert grid position (row, col) to actual pixel index with zig-zag pattern"""
+    reversed_col = COLS - 1 - col
+    if row % 2 == 0:
+        return row * COLS + reversed_col
+    else:
+        return row * COLS + col
+
+def clear():
+    """Turn off all pixels"""
+    for i in range(NUM_PIXELS):
+        np[i] = (0, 0, 0)
+    np.write()
+
+def set_pixel(row, col, red, green, blue):
+    """Set a pixel at row, col (using zig-zag mapping)"""
+    if 0 <= row < ROWS and 0 <= col < COLS:
+        pixel_num = zigzag_index(row, col)
+        np[pixel_num] = (red, green, blue)
+
+def clear_pixel(row, col):
+    """Turn off a specific pixel"""
+    set_pixel(row, col, 0, 0, 0)
+
+def display_digit(digit, start_row, start_col, red=0, green=255, blue=0):
+    """Display a single digit (0-9) - 7 rows x 4 cols"""
+    digits = {
+        0: [
+            [1, 1, 1, 1],
+            [1, 0, 0, 1],
+            [1, 0, 0, 1],
+            [1, 0, 0, 1],
+            [1, 0, 0, 1],
+            [1, 0, 0, 1],
+            [1, 1, 1, 1]
+        ],
+        1: [
+            [0, 0, 1, 0],
+            [0, 1, 1, 0],
+            [0, 0, 1, 0],
+            [0, 0, 1, 0],
+            [0, 0, 1, 0],
+            [0, 0, 1, 0],
+            [0, 1, 1, 1]
+        ],
+        2: [
+            [1, 1, 1, 1],
+            [0, 0, 0, 1],
+            [0, 0, 0, 1],
+            [1, 1, 1, 1],
+            [1, 0, 0, 0],
+            [1, 0, 0, 0],
+            [1, 1, 1, 1]
+        ],
+        3: [
+            [1, 1, 1, 1],
+            [0, 0, 0, 1],
+            [0, 0, 0, 1],
+            [0, 1, 1, 1],
+            [0, 0, 0, 1],
+            [0, 0, 0, 1],
+            [1, 1, 1, 1]
+        ],
+        4: [
+            [1, 0, 0, 1],
+            [1, 0, 0, 1],
+            [1, 0, 0, 1],
+            [1, 1, 1, 1],
+            [0, 0, 0, 1],
+            [0, 0, 0, 1],
+            [0, 0, 0, 1]
+        ],
+        5: [
+            [1, 1, 1, 1],
+            [1, 0, 0, 0],
+            [1, 0, 0, 0],
+            [1, 1, 1, 1],
+            [0, 0, 0, 1],
+            [0, 0, 0, 1],
+            [1, 1, 1, 1]
+        ],
+        6: [
+            [1, 1, 1, 1],
+            [1, 0, 0, 0],
+            [1, 0, 0, 0],
+            [1, 1, 1, 1],
+            [1, 0, 0, 1],
+            [1, 0, 0, 1],
+            [1, 1, 1, 1]
+        ],
+        7: [
+            [1, 1, 1, 1],
+            [0, 0, 0, 1],
+            [0, 0, 1, 0],
+            [0, 0, 1, 0],
+            [0, 1, 0, 0],
+            [0, 1, 0, 0],
+            [1, 0, 0, 0]
+        ],
+        8: [
+            [1, 1, 1, 1],
+            [1, 0, 0, 1],
+            [1, 0, 0, 1],
+            [1, 1, 1, 1],
+            [1, 0, 0, 1],
+            [1, 0, 0, 1],
+            [1, 1, 1, 1]
+        ],
+        9: [
+            [1, 1, 1, 1],
+            [1, 0, 0, 1],
+            [1, 0, 0, 1],
+            [1, 1, 1, 1],
+            [0, 0, 0, 1],
+            [0, 0, 0, 1],
+            [1, 1, 1, 1]
+        ]
+    }
+    
+    if digit in digits:
+        pattern = digits[digit]
+        for row in range(7):
+            for col in range(4):
+                if pattern[row][col] == 1:
+                    set_pixel(start_row + row, start_col + col, red, green, blue)
+
+def display_colon(start_row, col, red=0, green=255, blue=0, visible=True):
+    """Display a colon separator with optional visibility"""
+    if visible:
+        set_pixel(start_row + 2, col, red, green, blue)
+        set_pixel(start_row + 4, col, red, green, blue)
+    else:
+        clear_pixel(start_row + 2, col)
+        clear_pixel(start_row + 4, col)
+
+def get_rainbow_color(position, total_steps):
+    """Get rainbow color based on position (0-255 spectrum)"""
+    hue = (position * 360) // total_steps
+    
+    if hue < 60:  # Red to Yellow
+        r = 255
+        g = (hue * 255) // 60
+        b = 0
+    elif hue < 120:  # Yellow to Green
+        r = 255 - ((hue - 60) * 255) // 60
+        g = 255
+        b = 0
+    elif hue < 180:  # Green to Cyan
+        r = 0
+        g = 255
+        b = ((hue - 120) * 255) // 60
+    elif hue < 240:  # Cyan to Blue
+        r = 0
+        g = 255 - ((hue - 180) * 255) // 60
+        b = 255
+    elif hue < 300:  # Blue to Magenta
+        r = ((hue - 240) * 255) // 60
+        g = 0
+        b = 255
+    else:  # Magenta to Red
+        r = 255
+        g = 0
+        b = 255 - ((hue - 300) * 255) // 60
+    
+    return int(r), int(g), int(b)
+
+def get_digit_pattern(digit):
+    """Get the pattern for a digit"""
+    digits = {
+        0: [
+            [1, 1, 1, 1],
+            [1, 0, 0, 1],
+            [1, 0, 0, 1],
+            [1, 0, 0, 1],
+            [1, 0, 0, 1],
+            [1, 0, 0, 1],
+            [1, 1, 1, 1]
+        ],
+        1: [
+            [0, 0, 1, 0],
+            [0, 1, 1, 0],
+            [0, 0, 1, 0],
+            [0, 0, 1, 0],
+            [0, 0, 1, 0],
+            [0, 0, 1, 0],
+            [0, 1, 1, 1]
+        ],
+        2: [
+            [1, 1, 1, 1],
+            [0, 0, 0, 1],
+            [0, 0, 0, 1],
+            [1, 1, 1, 1],
+            [1, 0, 0, 0],
+            [1, 0, 0, 0],
+            [1, 1, 1, 1]
+        ],
+        3: [
+            [1, 1, 1, 1],
+            [0, 0, 0, 1],
+            [0, 0, 0, 1],
+            [0, 1, 1, 1],
+            [0, 0, 0, 1],
+            [0, 0, 0, 1],
+            [1, 1, 1, 1]
+        ],
+        4: [
+            [1, 0, 0, 1],
+            [1, 0, 0, 1],
+            [1, 0, 0, 1],
+            [1, 1, 1, 1],
+            [0, 0, 0, 1],
+            [0, 0, 0, 1],
+            [0, 0, 0, 1]
+        ],
+        5: [
+            [1, 1, 1, 1],
+            [1, 0, 0, 0],
+            [1, 0, 0, 0],
+            [1, 1, 1, 1],
+            [0, 0, 0, 1],
+            [0, 0, 0, 1],
+            [1, 1, 1, 1]
+        ],
+        6: [
+            [1, 1, 1, 1],
+            [1, 0, 0, 0],
+            [1, 0, 0, 0],
+            [1, 1, 1, 1],
+            [1, 0, 0, 1],
+            [1, 0, 0, 1],
+            [1, 1, 1, 1]
+        ],
+        7: [
+            [1, 1, 1, 1],
+            [0, 0, 0, 1],
+            [0, 0, 1, 0],
+            [0, 0, 1, 0],
+            [0, 1, 0, 0],
+            [0, 1, 0, 0],
+            [1, 0, 0, 0]
+        ],
+        8: [
+            [1, 1, 1, 1],
+            [1, 0, 0, 1],
+            [1, 0, 0, 1],
+            [1, 1, 1, 1],
+            [1, 0, 0, 1],
+            [1, 0, 0, 1],
+            [1, 1, 1, 1]
+        ],
+        9: [
+            [1, 1, 1, 1],
+            [1, 0, 0, 1],
+            [1, 0, 0, 1],
+            [1, 1, 1, 1],
+            [0, 0, 0, 1],
+            [0, 0, 0, 1],
+            [1, 1, 1, 1]
+        ]
+    }
+    return digits.get(digit, [[0]*4]*7)
+
+def rainbow_wipe_animation(h1, h2, m1, m2, colon_visible, animation_speed=0.03):
+    """Animate entire display with rainbow walking wipe"""
+    total_steps = COLS
+    
+    # Rainbow wipe effect - column by column
+    for col_progress in range(COLS):
+        for row in range(ROWS):
+            # Get rainbow color for this wipe column
+            r, g, b = get_rainbow_color(col_progress, total_steps)
+            
+            # Draw h1 (cols 0-3)
+            if col_progress >= 0 and col_progress <= 3:
+                digit_pattern = get_digit_pattern(h1)
+                if digit_pattern[row][col_progress] == 1:
+                    set_pixel(row, 0 + col_progress, r, g, b)
+            
+            # Draw h2 (cols 5-8)
+            if col_progress >= 5 and col_progress <= 8:
+                digit_pattern = get_digit_pattern(h2)
+                if digit_pattern[row][col_progress - 5] == 1:
+                    set_pixel(row, 5 + (col_progress - 5), r, g, b)
+            
+            # Draw colon (col 10)
+            if col_progress == 10:
+                if colon_visible:
+                    set_pixel(2, 10, r, g, b)
+                    set_pixel(4, 10, r, g, b)
+            
+            # Draw m1 (cols 12-15)
+            if col_progress >= 12 and col_progress <= 15:
+                digit_pattern = get_digit_pattern(m1)
+                if digit_pattern[row][col_progress - 12] == 1:
+                    set_pixel(row, 12 + (col_progress - 12), r, g, b)
+            
+            # Draw m2 (cols 17-20)
+            if col_progress >= 17 and col_progress <= 20:
+                digit_pattern = get_digit_pattern(m2)
+                if digit_pattern[row][col_progress - 17] == 1:
+                    set_pixel(row, 17 + (col_progress - 17), r, g, b)
+        
+        np.write()
+        time.sleep(animation_speed)
+
+def solid_color_wipe_animation(h1, h2, m1, m2, colon_visible, red, green, blue, animation_speed=0.03):
+    """Animate entire display with solid color wipe"""
+    total_steps = COLS
+    
+    # Solid color wipe effect - column by column
+    for col_progress in range(COLS):
+        for row in range(ROWS):
+            # Draw h1 (cols 0-3)
+            if col_progress >= 0 and col_progress <= 3:
+                digit_pattern = get_digit_pattern(h1)
+                if digit_pattern[row][col_progress] == 1:
+                    set_pixel(row, 0 + col_progress, red, green, blue)
+            
+            # Draw h2 (cols 5-8)
+            if col_progress >= 5 and col_progress <= 8:
+                digit_pattern = get_digit_pattern(h2)
+                if digit_pattern[row][col_progress - 5] == 1:
+                    set_pixel(row, 5 + (col_progress - 5), red, green, blue)
+            
+            # Draw colon (col 10)
+            if col_progress == 10:
+                if colon_visible:
+                    set_pixel(2, 10, red, green, blue)
+                    set_pixel(4, 10, red, green, blue)
+            
+            # Draw m1 (cols 12-15)
+            if col_progress >= 12 and col_progress <= 15:
+                digit_pattern = get_digit_pattern(m1)
+                if digit_pattern[row][col_progress - 12] == 1:
+                    set_pixel(row, 12 + (col_progress - 12), red, green, blue)
+            
+            # Draw m2 (cols 17-20)
+            if col_progress >= 17 and col_progress <= 20:
+                digit_pattern = get_digit_pattern(m2)
+                if digit_pattern[row][col_progress - 17] == 1:
+                    set_pixel(row, 17 + (col_progress - 17), red, green, blue)
+        
+        np.write()
+        time.sleep(animation_speed)
+
+def bcd_to_decimal(bcd):
+    """Convert BCD to decimal"""
+    return ((bcd >> 4) * 10) + (bcd & 0x0F)
+
+def read_rtc_data():
+    """Read time from RTC DS3231 and return hours, minutes, seconds"""
+    try:
+        # Read 7 bytes starting from register 0x00 (seconds)
+        data = i2c.readfrom_mem(0x68, 0x00, 7)
+        
+        # Parse BCD format
+        seconds = bcd_to_decimal(data[0])
+        minutes = bcd_to_decimal(data[1])
+        hours = bcd_to_decimal(data[2])
+        
+        return hours, minutes, seconds
+    except Exception as e:
+        print(f"RTC Error: {e}")
+        return None
+
+def save_color(red, green, blue):
+    """Save color to a configuration file"""
+    try:
+        with open('color_config.txt', 'w') as f:
+            f.write(f"{red},{green},{blue}")
+        print(f"✅ Color saved: R={red} G={green} B={blue}")
+    except Exception as e:
+        print(f"Error saving color: {e}")
+
+def load_color():
+    """Load color from configuration file"""
+    try:
+        with open('color_config.txt', 'r') as f:
+            values = f.read().strip().split(',')
+            red = int(values[0])
+            green = int(values[1])
+            blue = int(values[2])
+            return red, green, blue
+    except:
+        # Default to green if file doesn't exist
+        return 0, 255, 0
+
+def display_time_auto(red, green, blue):
+    """Display time automatically with wipe animation and blinking colon"""
+    try:
+        last_displayed_time = None
+        colon_visible = True
+        last_second = -1
+        
+        while True:
+            time_data = read_rtc_data()
+            if time_data:
+                hours, minutes, seconds = time_data
+                current_time = (hours, minutes)
+                
+                # Check if we need to toggle the colon (every second)
+                if seconds != last_second:
+                    colon_visible = not colon_visible
+                    last_second = seconds
+                
+                # Only update display if time has changed
+                if current_time != last_displayed_time:
+                    # Extract individual digits
+                    h1 = hours // 10
+                    h2 = hours % 10
+                    m1 = minutes // 10
+                    m2 = minutes % 10
+                    
+                    # Clear screen once
+                    clear()
+                    
+                    # Check if rainbow mode (all zeros means rainbow)
+                    if red == 0 and green == 0 and blue == 0:
+                        # Animate with rainbow wipe
+                        rainbow_wipe_animation(h1, h2, m1, m2, colon_visible, animation_speed=0.03)
+                    else:
+                        # Animate with solid color wipe
+                        solid_color_wipe_animation(h1, h2, m1, m2, colon_visible, red, green, blue, animation_speed=0.03)
+                    
+                    np.write()
+                    last_displayed_time = current_time
+                else:
+                    # Time hasn't changed, but update colon blink with appropriate color
+                    if red == 0 and green == 0 and blue == 0:
+                        # For rainbow, just use white for colon
+                        display_colon(0, 10, 255, 255, 255, visible=colon_visible)
+                    else:
+                        display_colon(0, 10, red, green, blue, visible=colon_visible)
+                    np.write()
+                
+                # Check every 0.25 seconds for smooth blinking
+                time.sleep(0.25)
+                
+            else:
+                print("Failed to read RTC")
+                time.sleep(0.25)
+    except KeyboardInterrupt:
+        clear()
+        print("\nDisplay stopped")
+
+def color_menu():
+    """Menu to select and save color"""
+    colors = {
+        "1": (0, 255, 0, "Green"),
+        "2": (255, 0, 0, "Red"),
+        "3": (0, 0, 255, "Blue"),
+        "4": (255, 255, 0, "Yellow"),
+        "5": (0, 255, 255, "Cyan"),
+        "6": (255, 0, 255, "Magenta"),
+        "7": (255, 255, 255, "White"),
+        "8": (0, 0, 0, "Rainbow"),
+    }
+    
+    print("\n" + "="*50)
+    print("Choose clock color:")
+    print("="*50)
+    print("1. Green")
+    print("2. Red")
+    print("3. Blue")
+    print("4. Yellow")
+    print("5. Cyan")
+    print("6. Magenta")
+    print("7. White")
+    print("8. Rainbow (wipe effect)")
+    print("="*50)
+    
+    choice = input("Enter choice (1-8): ").strip()
+    
+    if choice in colors:
+        red, green, blue, color_name = colors[choice]
+        save_color(red, green, blue)
+        print(f"\n🎨 Color set to: {color_name}")
+        print("Restarting display in 2 seconds...")
+        time.sleep(2)
+        return red, green, blue
+    else:
+        print("❌ Invalid choice! Using green as default.")
+        save_color(0, 255, 0)
+        time.sleep(2)
+        return 0, 255, 0
+
+# Main program
+if __name__ == "__main__":
+    print("🎨 NeoPixel Clock")
+    print("="*50)
+    
+    # Load saved color
+    red, green, blue = load_color()
+    print(f"✅ Loaded color: R={red} G={green} B={blue}")
+    time.sleep(1)
+    
+    while True:
+        print("\n📋 Menu:")
+        print("1. Start clock")
+        print("2. Change color")
+        print("3. Exit")
+        
+        choice = input("Enter choice (1-3): ").strip()
+        
+        if choice == "1":
+            print(f"\n⏰ Starting clock with color R={red} G={green} B={blue}...")
+            time.sleep(1)
+            display_time_auto(red, green, blue)
+        elif choice == "2":
+            red, green, blue = color_menu()
+        elif choice == "3":
+            clear()
+            print("Goodbye! 👋")
+            break
+        else:
+            print("❌ Invalid choice!")
